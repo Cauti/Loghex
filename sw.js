@@ -1,6 +1,6 @@
 // LOGHEX – Service Worker: macht die App nach dem ersten Aufruf offline nutzbar.
 // Strategie: zuerst das Netz (damit Aktualisierungen sofort ankommen), bei fehlender Verbindung der Zwischenspeicher.
-const CACHE = 'loghex-655a1957eadd';
+const CACHE = 'loghex-24fb93a3f477';
 const CORE = ['./', 'index.html', 'manifest.webmanifest', 'icons/apple-touch-icon.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(CORE)).then(() => self.skipWaiting()));

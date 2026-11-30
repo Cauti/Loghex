@@ -2508,7 +2508,7 @@ cv.addEventListener('pointermove', e => {
   const p = evPos(e);
   if (UI.pointers.has(e.pointerId)) UI.pointers.set(e.pointerId, p);
   const w = s2w(p.x, p.y), dr = UI.drag;
-  if (App.placing && e.pointerType === 'mouse') { const g = snapG(w); UI.ghost = ghostComp(App.placing, g.x, g.y); }
+  if (App.placing && e.pointerType === 'mouse') { const g = snapG(w); UI.ghost = ghostComp(App.placing, g.x, g.y); const j = autoJoin(UI.ghost); if (j) { UI.ghost.x += j.dx; UI.ghost.y += j.dy; } }
   if (!dr) { hoverInfo(w, e.pointerType); return; }
   if (dr.type === 'pinch') {
     if (UI.pointers.size < 2) return;
@@ -2597,7 +2597,11 @@ function endPointer(e, cancel) {
   }
   if (dr.type === 'comp') {
     if (dr.press) DEFS[dr.press.type].onRelease(dr.press);
-    if (dr.moved) { changed(); return; }
+    if (dr.moved) {
+      const j = autoJoin(dr.c);
+      if (j && (j.dx || j.dy)) { dr.c.x += j.dx; dr.c.y += j.dy; for (const [wi, k] of dr.ends) { wi['x' + k] += j.dx; wi['y' + k] += j.dy; } }
+      changed(); joinHint(j); return;
+    }
     const d = DEFS[dr.c.type];
     const now = performance.now();
     if (hasInner(dr.c) && UI.lastTap && UI.lastTap.id === dr.c.id && now - UI.lastTap.t < 420) { UI.lastTap = null; openInner(dr.c); return; }
@@ -2705,12 +2709,45 @@ function hoverInfo(w, type) {
 function ghostComp(key, x, y) { const [type, mid] = splitKey(key); const c = { id: -1, type, x, y, rot: 0, mir: false, props: {}, label: '', st: {} }; for (const p of DEFS[type].props || []) c.props[p.key] = p.def; if (DEFS[type].defaults) Object.assign(c.props, DEFS[type].defaults); if (mid) c.props.mid = mid; return c; }
 const splitKey = k => k.startsWith('mod:') ? ['mod', k.slice(4)] : [k, null];
 const keyName = k => { const [t, mid] = splitKey(k); if (mid) { const M = App.modules.find(m => m.id === mid); return M ? M.name : 'Baustein'; } return DEFS[t].name; };
+/* Logikeditor: Liegt nach dem Ablegen ein Anschluss des Bauteils auf oder dicht neben einem freien, passenden
+   Anschluss eines anderen Bauteils (Ausgang ↔ Eingang), rastet das Bauteil dort ein – die Anschlüsse fallen zusammen
+   und sind damit verbunden. Liefert die Verschiebung { dx, dy } oder null. */
+function autoJoin(c, net) {
+  if (App.mode !== 'digital' || !c) return null;
+  const cc = circ(), mine = pinsW(c), deg = new Map(), wpts = new Set();
+  const key = (x, y) => x + ',' + y;
+  for (const w of cc.wires) { wpts.add(key(w.x1, w.y1)); wpts.add(key(w.x2, w.y2)); }
+  const others = [];
+  for (const o of cc.comps) if (o !== c) for (const q of pinsW(o)) { others.push(q); deg.set(key(q.x, q.y), (deg.get(key(q.x, q.y)) || 0) + 1); }
+  const fits = (a, b) => (a.dir === 'in' && b.dir === 'out') || (a.dir === 'out' && b.dir === 'in');
+  let best = null;
+  for (const p of mine) {
+    if (!p.dir || wpts.has(key(p.x, p.y))) continue;
+    for (const q of others) {
+      if (!fits(p, q) || wpts.has(key(q.x, q.y)) || deg.get(key(q.x, q.y)) > 1) continue;
+      const d = Math.max(Math.abs(q.x - p.x), Math.abs(q.y - p.y));
+      if (d > 2) continue;
+      if (d === 0) return { dx: 0, dy: 0, q };                       // liegt schon genau darauf
+      if (!best || d < best.d) best = { d, dx: q.x - p.x, dy: q.y - p.y, q };
+    }
+  }
+  if (!best) return null;
+  // nach dem Einrasten darf kein anderer Anschluss auf einem unpassenden landen (z. B. Ausgang auf Ausgang)
+  for (const p of mine) {
+    const x = p.x + best.dx, y = p.y + best.dy;
+    if (x === best.q.x && y === best.q.y) continue;
+    if (others.some(q => q.x === x && q.y === y && !fits(p, q)) || wpts.has(key(x, y))) return null;
+  }
+  return best;
+}
+function joinHint(j) { if (j) flashHint('Verbunden: Die Anschlüsse liegen aufeinander.'); }
 function placeComp(key, x, y) {
   if (!key) return;
   pushUndo();
   const [type, mid] = splitKey(key);
   const c = mkComp(type, x, y); if (mid) c.props.mid = mid; circ().comps.push(c);
-  setPlacing(null); changed(); select({ kind: 'comp', id: c.id });
+  const j = autoJoin(c); if (j) { c.x += j.dx; c.y += j.dy; }
+  setPlacing(null); changed(); select({ kind: 'comp', id: c.id }); joinHint(j);
 }
 function setPlacing(type) {
   App.placing = type; UI.ghost = null;
@@ -2801,7 +2838,7 @@ window.addEventListener('pointermove', e => {
   App.placing = palDrag.t;
   const r = cv.getBoundingClientRect();
   if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) {
-    const g = snapG(s2w(e.clientX - r.left, e.clientY - r.top)); UI.ghost = ghostComp(palDrag.t, g.x, g.y);
+    const g = snapG(s2w(e.clientX - r.left, e.clientY - r.top)); UI.ghost = ghostComp(palDrag.t, g.x, g.y); const j = autoJoin(UI.ghost); if (j) { UI.ghost.x += j.dx; UI.ghost.y += j.dy; }
   } else UI.ghost = null;
 });
 window.addEventListener('pointerup', e => {
@@ -8367,23 +8404,25 @@ function examDialog() {
   <div class="exin">${canDir ? `<label class="chk2"><input type="checkbox" id="exDir" checked><span>Sicherungen zusätzlich in einen <b>Ordner</b> schreiben (beim Start wählen, z. B. Netzlaufwerk oder USB-Stick)</span></label>` : `<p class="exp">Die Sicherungen werden im Browser aufbewahrt und lassen sich jederzeit als Datei herunterladen.${FRAMED ? '' : ' (Einen Ordner direkt beschreiben können Chrome und Edge am Computer.)'}</p>`}</div>
   <div class="exbtn"><span id="exErr" class="bad"></span>${examLastLog() ? '<button class="btn" id="exLast">Letztes Protokoll anzeigen</button>' : ''}<button class="btn pri" id="exGo" disabled>Prüfungsmodus starten</button></div>
   <details class="exteach"><summary>Für Lehrkräfte: Prüfungscode erzeugen</summary>
-    <p class="exp">Stelle ein, was erlaubt ist, und gib den <b>Prüfungscode</b> den Schülern (z. B. an der Tafel). Er steht während der Prüfung im orangen Balken und später im Protokoll.</p>
+    <p class="exp">Stelle ein, was erlaubt ist, und gib den <b>Prüfungscode</b> den Schülern (z. B. an der Tafel). Sobald du einen Schalter umstellst, steht der Code auch oben im Eingabefeld – so kannst du den Modus auf einem Gerät direkt starten. Er steht während der Prüfung im orangen Balken und später im Protokoll.</p>
     ${examSwitches(EX.gen.opt, false, 'exg_')}
-    <div class="excodes"><div>Prüfungscode<b id="exgC"></b></div><button class="btn" id="exgN">Neuer Code</button><button class="btn" id="exgU">Code übernehmen</button></div>
+    <div class="excodes"><div>Prüfungscode<b id="exgC"></b></div><button class="btn" id="exgN">Neuer Code</button></div>
   </details></div>`);
   const upd = () => {
     const P = examParse($('#exCode').value);
-    $('#exPrev').innerHTML = P ? `<p class="exp" style="margin:10px 0 4px">Mit diesem Code gilt:</p>${examSwitches(examOptsOf(P.bits), true, 'exp_')}` : '';
+    // Ist der Lehrkräfte-Bereich offen, zeigen dessen Schalter die Einstellungen – keine zweite, gesperrte Reihe darüber
+    $('#exPrev').innerHTML = P && !$('.exteach').open ? `<p class="exp" style="margin:10px 0 4px">Mit diesem Code gilt:</p>${examSwitches(examOptsOf(P.bits), true, 'exp_')}` : '';
     $('#exGo').disabled = !P || !$('#exName').value.trim();
   };
-  const gen = () => {
+  const gen = live => {
     EXAM_OPTS.forEach(([k]) => { EX.gen.opt[k] = $('#exg_' + k).checked; });
     $('#exgC').textContent = examMakeCode(examBitsOf(EX.gen.opt), EX.gen.nonce);
+    if (live) { $('#exCode').value = $('#exgC').textContent; upd(); }
   };
   $('#exCode').oninput = upd; $('#exName').oninput = upd;
-  EXAM_OPTS.forEach(([k]) => { $('#exg_' + k).onchange = gen; });
-  $('#exgN').onclick = () => { EX.gen.nonce = Math.floor(Math.random() * 0x4000); gen(); };
-  $('#exgU').onclick = () => { $('#exCode').value = $('#exgC').textContent; upd(); $('#exName').focus(); };
+  EXAM_OPTS.forEach(([k]) => { $('#exg_' + k).onchange = () => gen(true); });
+  $('#exgN').onclick = () => { EX.gen.nonce = Math.floor(Math.random() * 0x4000); gen(true); };
+  $('.exteach').addEventListener('toggle', () => { if ($('.exteach').open) gen(true); upd(); });
   gen(); upd();
   if ($('#exLast')) $('#exLast').onclick = () => examLogDialog();
   $('#exGo').onclick = async () => {

@@ -44,6 +44,7 @@ Ein **Vorhersage-Modus** lässt die Lernenden den jeweils nächsten Schritt selb
 
 - Bedienung mit Maus **und** Touch, optimiert für das iPad: links ziehen wählt mit einem Rahmen aus, rechts ziehen verschiebt die Ansicht, **Rechtsklick** öffnet ein Kontextmenü (Ausschneiden, Kopieren, Duplizieren, Drehen, Löschen, Einfügen an der Klickstelle …)
 - Sich kreuzende Leitungen sind nicht verbunden; ein Antippen der Kreuzung setzt einen sichtbaren Knoten
+- Anschlüsse rasten ein: Legt man z. B. eine Logikanzeige auf den Ausgang eines Gatters, ist sie sofort verbunden
 - Aufgabenmodus für Lehrkräfte: Aufgaben mit automatischer Überprüfung erstellen und verteilen
 - **Prüfungsmodus** (Schloss-Knopf oben rechts): Die Lehrkraft legt per Prüfungscode fest, was erlaubt ist (Dateien öffnen, alte Arbeiten behalten, KV-Editor, Erklärungen, Innenansicht, Schaltung aus Term). Während der Prüfung ist der Kopf orange, alle 3 Minuten wird automatisch gesichert (wahlweise in einen Ordner). Beim Beenden entsteht ein Protokoll mit Start, Ende und Dauer – auch als Bild am Speicherort
 - Schaltungen als Datei speichern, laden oder als Link teilen
