@@ -24,7 +24,7 @@ AddDefaultCharset utf-8
     Header set Cache-Control "no-cache"
   </FilesMatch>
   <FilesMatch "^index\.html$">
-    Header set Content-Security-Policy "default-src 'none'; script-src 'sha256-Ho2OtPMXvhwKlPP8nje9b0xRrq3NMI2vvFSE4Rd+fOY=' 'self'; style-src 'unsafe-inline'; img-src 'self' data: blob:; font-src data:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
+    Header set Content-Security-Policy "default-src 'none'; script-src 'sha256-+hcoXVG8bZRzY3Q5hX7aYceSQcc9ZPKKA7jQ2uMfA9o=' 'self'; style-src 'unsafe-inline'; img-src 'self' data: blob:; font-src data:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
   </FilesMatch>
   Header set X-Content-Type-Options "nosniff"
   Header set Referrer-Policy "no-referrer"

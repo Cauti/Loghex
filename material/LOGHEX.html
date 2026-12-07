@@ -12,7 +12,7 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-Ho2OtPMXvhwKlPP8nje9b0xRrq3NMI2vvFSE4Rd+fOY='; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-+hcoXVG8bZRzY3Q5hX7aYceSQcc9ZPKKA7jQ2uMfA9o='; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -2520,7 +2520,7 @@ cv.addEventListener('pointermove', e => {
   if (dr.type === 'rect') { if (moved) dr.moved = true; dr.w1 = w; return; }
   if (dr.type === 'group' || dr.type === 'movept') {
     if (!moved && !dr.moved) return;
-    if (!dr.moved) { dr.moved = true; pushUndo(); }
+    if (!dr.moved) { dr.moved = true; pushUndo(); if (dr.type === 'group') dr.ends.push(...pinBridges(dr.comps.map(e => e[0]))); }
     if (dr.type === 'movept') { const g = snapG(w); for (const [wi, k] of dr.ends) { wi['x' + k] = g.x; wi['y' + k] = g.y; } }
     else {
       const dx = Math.round((w.x - dr.w0.x) / G), dy = Math.round((w.y - dr.w0.y) / G);
@@ -2540,7 +2540,7 @@ cv.addEventListener('pointermove', e => {
   } else if (dr.type === 'comp') {
     if (!moved && !dr.moved) return;
     const dx = Math.round((w.x - dr.w0.x) / G), dy = Math.round((w.y - dr.w0.y) / G);
-    if (!dr.moved) { dr.moved = true; clearTimeout(UI.lpT); pushUndo(); if (dr.press) { DEFS[dr.press.type].onRelease(dr.press); dr.press = null; } }
+    if (!dr.moved) { dr.moved = true; clearTimeout(UI.lpT); pushUndo(); dr.ends.push(...pinBridges([dr.c])); if (dr.press) { DEFS[dr.press.type].onRelease(dr.press); dr.press = null; } }
     if (dr.c.x !== dr.x0 + dx || dr.c.y !== dr.y0 + dy) {
       dr.c.x = dr.x0 + dx; dr.c.y = dr.y0 + dy;
       for (const [wi, k, x, y] of dr.ends) { wi['x' + k] = x + dx; wi['y' + k] = y + dy; }
@@ -2577,7 +2577,7 @@ function endPointer(e, cancel) {
     }
     return;
   }
-  if (dr.type === 'group') { if (dr.moved) changed(); else { const h = hitTest(w); if (h && h.kind === 'comp') select({ kind: 'comp', id: h.comp.id }); } return; }
+  if (dr.type === 'group') { if (dr.moved) { dropZeroWires(); changed(); } else { const h = hitTest(w); if (h && h.kind === 'comp') select({ kind: 'comp', id: h.comp.id }); } return; }
   if (dr.type === 'wire') {
     if (dr.moved && (dr.b.x !== dr.a.x || dr.b.y !== dr.a.y)) {
       pushUndo(); const m = routeMid(dr.a, dr.b, dr.hFirst !== false), cc = circ();
@@ -2597,7 +2597,7 @@ function endPointer(e, cancel) {
     if (dr.moved) {
       const j = autoJoin(dr.c);
       if (j && (j.dx || j.dy)) { dr.c.x += j.dx; dr.c.y += j.dy; for (const [wi, k] of dr.ends) { wi['x' + k] += j.dx; wi['y' + k] += j.dy; } }
-      changed(); joinHint(j); return;
+      dropZeroWires(); changed(); joinHint(j); return;
     }
     const d = DEFS[dr.c.type];
     const now = performance.now();
@@ -4856,6 +4856,23 @@ function selectRect(a, b) {
   select({ kind: 'multi', ids, wires });
 }
 function selectAll() { const cc = circ(); if (!cc.comps.length) return; select({ kind: 'multi', ids: new Set(cc.comps.map(c => c.id)), wires: new Set(cc.wires.map(w => w.id)) }); }
+/* Direkt aufeinanderliegende Anschlüsse (eingerastet, ohne Leitung) sollen beim Verschieben verbunden bleiben:
+   Für jeden solchen Kontakt zu einem nicht mitbewegten Bauteil entsteht eine Leitung, deren eines Ende mitwandert. */
+function pinBridges(moving) {
+  const cc = circ(), ids = new Set(moving.map(c => c.id)), out = [], done = new Set();
+  const fixed = new Map();
+  for (const o of cc.comps) if (!ids.has(o.id)) for (const q of pinsW(o)) fixed.set(q.x + ',' + q.y, true);
+  for (const c of moving) for (const p of pinsW(c)) {
+    const k = p.x + ',' + p.y;
+    if (!fixed.has(k) || done.has(k)) continue;
+    done.add(k);
+    const wi = { id: uid(), x1: p.x, y1: p.y, x2: p.x, y2: p.y };
+    cc.wires.push(wi); out.push([wi, 2, p.x, p.y]);
+  }
+  return out;
+}
+/* Leitungen ohne Länge (Kontakt wurde wieder genau zusammengeschoben) entfernen */
+function dropZeroWires() { const cc = circ(); cc.wires = cc.wires.filter(w => w.x1 !== w.x2 || w.y1 !== w.y2); }
 function groupDrag(p, w) {
   const cc = circ(), ids = App.sel.ids, wset = App.sel.wires;
   const comps = cc.comps.filter(c => ids.has(c.id));
@@ -8478,7 +8495,7 @@ function examAwayRows(a) {
   return r;
 }
 function examLeave(kind) {
-  if (!examActive() || EX.quiet) return;
+  if (!examActive() || EX.quiet || EX.gone) return;   // nach pagehide: Seite wird gerade geschlossen
   const S = EX.st;
   if (S.awayAt) { if (kind === 'tab') S.awayKind = 'tab'; examStore(); return; }
   S.awayAt = Date.now(); S.awayKind = kind; examStore();
@@ -8513,7 +8530,8 @@ function examInit() {
   idb('readonly', s => s.get('examDir')).then(async d => { if (d && d.queryPermission && await d.queryPermission({ mode: 'readwrite' }) === 'granted') { EX.dir = d; examBanner(); } }).catch(() => { });
 }
 window.addEventListener('pageshow', e => { EX.gone = false; if (e.persisted && examActive()) { const S = EX.st, now = Date.now(); if (S.seen && now - S.seen > 3000) { S.away.push([S.seen, now, 'neu']); examStore(); examBanner(); } } });
-window.addEventListener('pagehide', () => { EX.gone = true; if (examActive()) { if (!EX.st.awayAt) EX.st.seen = Date.now(); examStore(); examSave(false); } });
+window.addEventListener('pagehide', () => { EX.gone = true; if (examActive()) { const S = EX.st; if (S.awayAt && Date.now() - S.awayAt < 2000) S.awayAt = 0;   // Fokusverlust direkt vor dem Schließen gehört zum Schließen
+  if (!S.awayAt) S.seen = Date.now(); examStore(); examSave(false); } });
 /* ================= Modus, Dialoge, Speichern ================= */
 function setMode(m) {
   if (UI.drag) UI.drag = null;
