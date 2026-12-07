@@ -12,7 +12,7 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-9+5c5iW+7kSd8thlwK5jJXsytD5ITC0WQP/Nb4hDusQ='; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-Ho2OtPMXvhwKlPP8nje9b0xRrq3NMI2vvFSE4Rd+fOY='; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -362,6 +362,7 @@ body.exam header#top{background:#d9480f;background:linear-gradient(90deg,#e8590c
 body.exam .tab.active{color:#d9480f}
 #examBar{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px;padding:5px 14px;background:#fff4e6;border-bottom:3px solid #e8590c;color:#7a2e04;font-size:13.5px;cursor:pointer;line-height:1.3}
 #examBar b{background:#e8590c;color:#fff;padding:2px 10px;border-radius:6px;letter-spacing:.06em}
+#examBar span.exaway{color:#c92a2a;font-weight:700}
 #examBar span+span::before{content:'·';margin-right:14px;color:#f08c00}
 .exam-dlg h4{margin:14px 0 6px;font-size:15px}.exam-dlg h4:first-child{margin-top:0}
 .exam-dlg .exp{font-size:14px;line-height:1.5;color:#475467;margin:4px 0}
@@ -8166,7 +8167,7 @@ function examLoadState() {
     const o = JSON.parse(localStorage.getItem(EXAM_KEY) || 'null');
     if (!o || !o.active) return null;
     const P = examParse(o.code); if (!P) return null;
-    return { active: true, code: P.code, p: P.p, opt: isObj(o.opt) ? Object.fromEntries(EXAM_OPTS.map(([k]) => [k, o.opt[k] === true])) : examOptsOf(P.bits), name: cleanStr(o.name, 60), start: +o.start || Date.now(), n: cleanInt(o.n, 0, 99999, 0), last: +o.last || 0, dirName: cleanStr(o.dirName, 120), reloads: cleanInt(o.reloads, 0, 9999, 0) };
+    return { active: true, code: P.code, p: P.p, opt: isObj(o.opt) ? Object.fromEntries(EXAM_OPTS.map(([k]) => [k, o.opt[k] === true])) : examOptsOf(P.bits), name: cleanStr(o.name, 60), start: +o.start || Date.now(), n: cleanInt(o.n, 0, 99999, 0), last: +o.last || 0, away: examCleanAway(o.away), awayAt: +o.awayAt || 0, awayKind: o.awayKind === 'tab' ? 'tab' : 'win', seen: +o.seen || 0, dirName: cleanStr(o.dirName, 120), reloads: cleanInt(o.reloads, 0, 9999, 0) };
   } catch (e) { return null; }
 }
 function examSnapshot() {
@@ -8187,12 +8188,13 @@ function idb(mode, fn) {
   });
 }
 async function examPickDir() {
+  EX.quiet = true;
   try {
     const d = await window.showDirectoryPicker({ id: 'loghex-pruefung', mode: 'readwrite' });
     EX.dir = d; if (EX.st) { EX.st.dirName = d.name; examStore(); }
     try { await idb('readwrite', s => s.put(d, 'examDir')); } catch (e) { }
     return d;
-  } catch (e) { return null; }
+  } catch (e) { return null; } finally { EX.quiet = false; examBack(); }
 }
 async function examDirOk() {
   if (!EX.dir) return false;
@@ -8200,11 +8202,12 @@ async function examDirOk() {
   return true;
 }
 async function examRestoreDir() {   // nach dem Neuladen: Ordner wieder freigeben (braucht einen Klick)
+  EX.quiet = true;
   try {
     const d = await idb('readonly', s => s.get('examDir')); if (!d) return false;
     if (d.requestPermission && await d.requestPermission({ mode: 'readwrite' }) !== 'granted') return false;
     EX.dir = d; return true;
-  } catch (e) { return false; }
+  } catch (e) { return false; } finally { EX.quiet = false; examBack(); }
 }
 
 /* --- Sichern: alle 3 Minuten, nur wenn sich etwas geändert hat --- */
@@ -8256,7 +8259,7 @@ function examBanner() {
   const where = EX.dir ? (S.lastDir === false && S.n ? 'Ordner nicht erreichbar – nur im Browser' : `Ordner „${esc(EX.dir.name)}“ + Browser`) : (S.dirName ? `<u>Ordner „${esc(S.dirName)}“ neu freigeben</u>` : 'im Browser');
   b.innerHTML = `<b>PRÜFUNGSMODUS</b><span>${esc(S.name || '–')}</span><span>Code ${esc(S.code)}</span><span>seit ${tm(S.start)}</span>`
     + `<span>erlaubt: ${EXAM_OPTS.filter(([k]) => S.opt[k]).map(([k]) => EXAM_SHORT[k]).join(', ') || 'nichts davon'}</span>`
-    + `<span>${S.n ? `Sicherung ${S.n} um ${tm(S.last)}` : 'noch keine Sicherung'} · ${where}</span>${S.reloads ? `<span>neu geladen: ${S.reloads}×</span>` : ''}`;
+    + `<span>${S.n ? `Sicherung ${S.n} um ${tm(S.last)}` : 'noch keine Sicherung'} · ${where}</span>${S.reloads ? `<span>neu geladen: ${S.reloads}×</span>` : ''}${S.away.length ? `<span class="exaway">Seite verlassen: ${S.away.length}× (${examDur(S.away.reduce((t, a) => t + a[1] - a[0], 0))})</span>` : ''}`;
 }
 
 /* --- Start / Ende --- */
@@ -8269,7 +8272,7 @@ async function examStart(code, name, useDir) {
   try { localStorage.setItem(EXAM_PRE, JSON.stringify({ app: 'logix', version: 2, backup: { name: 'Stand vor der Prüfung', n: 0, time: new Date().toISOString() }, ...examSnapshot() })); } catch (e) { }
   if (!opt.keep) examClear();
   try { localStorage.removeItem(EXAM_BK); } catch (e) { }
-  EX.st = { active: true, code: P.code, p: P.p, opt, name: name.trim().slice(0, 60), start: Date.now(), n: 0, last: 0, dirName: EX.dir ? EX.dir.name : '', reloads: 0 };
+  EX.st = { active: true, code: P.code, p: P.p, opt, name: name.trim().slice(0, 60), start: Date.now(), n: 0, last: 0, dirName: EX.dir ? EX.dir.name : '', reloads: 0, away: [], awayAt: 0, awayKind: 'win', seen: Date.now() };
   EX.lastHash = ''; examStore();
   setMode(App.mode === 'pn' && !opt.info ? 'digital' : App.mode); changed();
   examApply(); await examSave(true); examSchedule();
@@ -8290,7 +8293,8 @@ async function examEnd() {
   if (!examActive()) return null;
   await examSave(false);
   const S = EX.st, end = Date.now();
-  const L = { name: S.name, code: S.code, opt: { ...S.opt }, start: S.start, end, n: S.n, last: S.last, reloads: S.reloads, dir: EX.dir ? EX.dir.name : '', file: '', inDir: false };
+  if (S.awayAt) examBack();
+  const L = { name: S.name, code: S.code, opt: { ...S.opt }, start: S.start, end, n: S.n, last: S.last, reloads: S.reloads, away: S.away.slice(), dir: EX.dir ? EX.dir.name : '', file: '', inDir: false };
   const d = new Date(end), z = v => String(v).padStart(2, '0');
   L.file = `Pruefung_${examSafeName(S.name)}_Protokoll_${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}_${z(d.getHours())}-${z(d.getMinutes())}.png`;
   if (await examDirOk()) {
@@ -8307,7 +8311,7 @@ async function examEnd() {
 function examLastLog() {
   try {
     const o = JSON.parse(localStorage.getItem(EXAM_LOG) || 'null'); if (!isObj(o) || !(+o.start) || !(+o.end)) return null;
-    return { name: cleanStr(o.name, 60), code: cleanStr(o.code, 12), opt: Object.fromEntries(EXAM_OPTS.map(([k]) => [k, !!(o.opt && o.opt[k] === true)])), start: +o.start, end: +o.end, n: cleanInt(o.n, 0, 99999, 0), last: +o.last || 0, reloads: cleanInt(o.reloads, 0, 9999, 0), dir: cleanStr(o.dir, 120), file: cleanStr(o.file, 160), inDir: o.inDir === true };
+    return { name: cleanStr(o.name, 60), code: cleanStr(o.code, 12), opt: Object.fromEntries(EXAM_OPTS.map(([k]) => [k, !!(o.opt && o.opt[k] === true)])), start: +o.start, end: +o.end, n: cleanInt(o.n, 0, 99999, 0), last: +o.last || 0, reloads: cleanInt(o.reloads, 0, 9999, 0), away: examCleanAway(o.away), dir: cleanStr(o.dir, 120), file: cleanStr(o.file, 160), inDir: o.inDir === true };
   } catch (e) { return null; }
 }
 function examDur(ms) {
@@ -8319,11 +8323,12 @@ function examLogRows(L) {
   const al = EXAM_OPTS.filter(([k]) => L.opt[k]).map(([k]) => EXAM_SHORT[k]).join(', ') || '–', no = EXAM_OPTS.filter(([k]) => !L.opt[k]).map(([k]) => EXAM_SHORT[k]).join(', ') || '–';
   return [['Name', L.name], ['Prüfungscode', L.code], ['Start', examDT(L.start)], ['Ende', examDT(L.end)], ['Dauer', examDur(L.end - L.start)],
     ['Sicherungen', L.n + (L.last ? ' (letzte um ' + new Date(L.last).toLocaleTimeString('de-DE') + ' Uhr)' : '')],
-    ['Speicherort', L.dir ? 'Ordner „' + L.dir + '“ und Browser' : 'Browser'], ['Seite neu geladen', L.reloads + '×'], ['Erlaubt', al], ['Gesperrt', no]];
+    ['Speicherort', L.dir ? 'Ordner „' + L.dir + '“ und Browser' : 'Browser'], ['Seite neu geladen', L.reloads + '×'],
+    ['Seite verlassen', examAwaySum(L.away)], ...examAwayRows(L.away), ['Erlaubt', al], ['Gesperrt', no]];
 }
 /* Protokoll als Bild zeichnen */
 function examLogCanvas(L) {
-  const rows = examLogRows(L), W = 900, H = 150 + rows.length * 44 + 50, k = 2;
+  const rows = examLogRows(L), W = 900, H = 150 + rows.reduce((h, r) => h + (r[2] ? 32 : 44), 0) + 50, k = 2;
   const cv = document.createElement('canvas'); cv.width = W * k; cv.height = H * k; cv.className = 'exlog';
   const g = cv.getContext('2d'); g.scale(k, k);
   g.fillStyle = '#fff'; g.fillRect(0, 0, W, H);
@@ -8331,11 +8336,15 @@ function examLogCanvas(L) {
   g.fillStyle = '#fff'; g.textBaseline = 'middle'; g.font = 'bold 34px system-ui, sans-serif'; g.fillText('Prüfungsprotokoll', 36, 42);
   g.font = '17px system-ui, sans-serif'; g.fillText('LOGHEX – Prüfungsmodus beendet', 36, 76);
   let y = 140;
-  for (const [a, b] of rows) {
-    const big = a === 'Start' || a === 'Ende' || a === 'Dauer';
-    if (big) { g.fillStyle = '#fff4e6'; g.fillRect(24, y - 21, W - 48, 42); }
-    g.fillStyle = '#667085'; g.font = '18px system-ui, sans-serif'; g.fillText(a, 36, y);
-    g.fillStyle = '#1d2433'; g.font = (big || a === 'Name' ? 'bold ' : '') + '20px system-ui, sans-serif';
+  for (const [a, b, sub] of rows) {
+    if (sub) {   // einzelner Wechsel, kleiner und eingerückt
+      g.fillStyle = '#c92a2a'; g.font = '17px system-ui, sans-serif'; g.fillText(String(b), 240, y - 6);
+      y += 32; continue;
+    }
+    const big = a === 'Start' || a === 'Ende' || a === 'Dauer', warn = a === 'Seite verlassen' && L.away && L.away.length;
+    if (big || warn) { g.fillStyle = warn ? '#fff0f0' : '#fff4e6'; g.fillRect(24, y - 21, W - 48, 42); }
+    g.fillStyle = warn ? '#c92a2a' : '#667085'; g.font = (warn ? 'bold ' : '') + '18px system-ui, sans-serif'; g.fillText(a, 36, y);
+    g.fillStyle = warn ? '#c92a2a' : '#1d2433'; g.font = (big || warn || a === 'Name' ? 'bold ' : '') + '20px system-ui, sans-serif';
     let t = String(b); while (g.measureText(t).width > W - 280 && t.length > 4) t = t.slice(0, -2); if (t !== String(b)) t += '…';
     g.fillText(t, 240, y);
     g.strokeStyle = '#eef1f6'; g.lineWidth = 1; g.beginPath(); g.moveTo(24, y + 22); g.lineTo(W - 24, y + 22); g.stroke();
@@ -8449,16 +8458,62 @@ function examStatusDialog() {
     $('#exYes').onclick = async () => { $('#exYes').disabled = true; const L = await examEnd(); examLogDialog(L, true); };
   };
 }
+/* ---------- Verlassen der Prüfungsseite (Tab, Fenster, Neuladen) ----------
+   away: Liste von [Beginn, Ende, Art] mit Art 'tab' (Tab gewechselt/minimiert), 'win' (anderes Fenster/Programm),
+   'neu' (Seite geschlossen oder neu geladen). */
+const EXAM_AWAY = { tab: 'Tab gewechselt oder Fenster minimiert', win: 'anderes Fenster/Programm aktiv', neu: 'Seite geschlossen bzw. neu geladen' };
+function examCleanAway(a) {
+  if (!Array.isArray(a)) return [];
+  return a.slice(0, 500).filter(x => Array.isArray(x) && +x[0] > 0 && +x[1] >= +x[0]).map(x => [+x[0], +x[1], EXAM_AWAY[x[2]] ? x[2] : 'win']);
+}
+function examAwaySum(a) {
+  if (!a || !a.length) return 'nie';
+  return a.length + '× · zusammen ' + examDur(a.reduce((t, x) => t + x[1] - x[0], 0));
+}
+function examAwayRows(a) {
+  if (!a || !a.length) return [];
+  const tm = t => new Date(t).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit', second: '2-digit' }), MAX = 25;
+  const r = a.slice(0, MAX).map(([t0, t1, k]) => ['', `${tm(t0)} – ${tm(t1)} Uhr · ${examDur(t1 - t0)} · ${EXAM_AWAY[k]}`, true]);
+  if (a.length > MAX) r.push(['', `… und ${a.length - MAX} weitere`, true]);
+  return r;
+}
+function examLeave(kind) {
+  if (!examActive() || EX.quiet) return;
+  const S = EX.st;
+  if (S.awayAt) { if (kind === 'tab') S.awayKind = 'tab'; examStore(); return; }
+  S.awayAt = Date.now(); S.awayKind = kind; examStore();
+}
+function examBack() {
+  if (!examActive() || EX.quiet) return;
+  const S = EX.st; if (!S.awayAt) return;
+  if (document.hidden || !document.hasFocus()) return;   // noch nicht wirklich zurück
+  const t0 = S.awayAt, t1 = Date.now();
+  S.awayAt = 0; S.seen = t1;
+  if (t1 - t0 >= 300) {   // Kleinstes Flackern (z. B. Systemdialog) ignorieren
+    S.away.push([t0, t1, S.awayKind]);
+    flashHint(`Du hast die Prüfungsseite für ${examDur(t1 - t0)} verlassen – das wird im Protokoll vermerkt.`);
+  }
+  examStore(); examBanner();
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) examLeave('tab'); else examBack(); });
+window.addEventListener('blur', () => { if (!document.hidden) examLeave('win'); });
+window.addEventListener('focus', examBack);
+setInterval(() => { if (examActive() && !EX.gone && !EX.st.awayAt && !document.hidden) { EX.st.seen = Date.now(); examStore(); } }, 5000);
 function examInit() {
   EX.st = examLoadState();
   if (!EX.st) return;
-  EX.st.reloads++; examStore();
+  EX.st.reloads++;
+  // Zeit, in der die Seite geschlossen bzw. am Neuladen war, als „verlassen“ vermerken
+  const now = Date.now(), from = EX.st.awayAt || EX.st.seen;
+  if (from && now - from > 3000) EX.st.away.push([from, now, EX.st.awayAt ? EX.st.awayKind : 'neu']);
+  EX.st.awayAt = 0; EX.st.seen = now; examStore();
   try { const L = examBackups().slice(-1)[0]; if (L) { const { app, version, backup, ...r } = JSON.parse(L.data); EX.lastHash = String(fnv(JSON.stringify(r))); } } catch (e) { EX.lastHash = ''; }
   examApply(); examSchedule();
   // Ordner ohne Klick wieder verwenden, falls die Freigabe noch gilt
   idb('readonly', s => s.get('examDir')).then(async d => { if (d && d.queryPermission && await d.queryPermission({ mode: 'readwrite' }) === 'granted') { EX.dir = d; examBanner(); } }).catch(() => { });
 }
-window.addEventListener('pagehide', () => { if (examActive()) examSave(false); });
+window.addEventListener('pageshow', e => { EX.gone = false; if (e.persisted && examActive()) { const S = EX.st, now = Date.now(); if (S.seen && now - S.seen > 3000) { S.away.push([S.seen, now, 'neu']); examStore(); examBanner(); } } });
+window.addEventListener('pagehide', () => { EX.gone = true; if (examActive()) { if (!EX.st.awayAt) EX.st.seen = Date.now(); examStore(); examSave(false); } });
 /* ================= Modus, Dialoge, Speichern ================= */
 function setMode(m) {
   if (UI.drag) UI.drag = null;
