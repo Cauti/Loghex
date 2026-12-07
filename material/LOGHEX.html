@@ -12,7 +12,7 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-+hcoXVG8bZRzY3Q5hX7aYceSQcc9ZPKKA7jQ2uMfA9o='; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-rFl9cUf+VssfwLEJDtNyWTZJSe+q+T0K1PDjxXczGAM='; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -2520,12 +2520,12 @@ cv.addEventListener('pointermove', e => {
   if (dr.type === 'rect') { if (moved) dr.moved = true; dr.w1 = w; return; }
   if (dr.type === 'group' || dr.type === 'movept') {
     if (!moved && !dr.moved) return;
-    if (!dr.moved) { dr.moved = true; pushUndo(); if (dr.type === 'group') dr.ends.push(...pinBridges(dr.comps.map(e => e[0]))); }
+    if (!dr.moved) { dr.moved = true; pushUndo(); if (dr.type === 'group') { dr.ends.push(...pinBridges(dr.comps.map(e => e[0]))); orthoStart(dr); } }
     if (dr.type === 'movept') { const g = snapG(w); for (const [wi, k] of dr.ends) { wi['x' + k] = g.x; wi['y' + k] = g.y; } }
     else {
       const dx = Math.round((w.x - dr.w0.x) / G), dy = Math.round((w.y - dr.w0.y) / G);
       for (const [c, x, y] of dr.comps) { c.x = x + dx; c.y = y + dy; }
-      for (const [wi, k, x, y] of dr.ends) { wi['x' + k] = x + dx; wi['y' + k] = y + dy; }
+      orthoMove(dr, dx, dy);
     }
     App.netDirty = true; App.aDirty = true; return;
   }
@@ -2540,10 +2540,10 @@ cv.addEventListener('pointermove', e => {
   } else if (dr.type === 'comp') {
     if (!moved && !dr.moved) return;
     const dx = Math.round((w.x - dr.w0.x) / G), dy = Math.round((w.y - dr.w0.y) / G);
-    if (!dr.moved) { dr.moved = true; clearTimeout(UI.lpT); pushUndo(); dr.ends.push(...pinBridges([dr.c])); if (dr.press) { DEFS[dr.press.type].onRelease(dr.press); dr.press = null; } }
+    if (!dr.moved) { dr.moved = true; clearTimeout(UI.lpT); pushUndo(); dr.ends.push(...pinBridges([dr.c])); orthoStart(dr); if (dr.press) { DEFS[dr.press.type].onRelease(dr.press); dr.press = null; } }
     if (dr.c.x !== dr.x0 + dx || dr.c.y !== dr.y0 + dy) {
       dr.c.x = dr.x0 + dx; dr.c.y = dr.y0 + dy;
-      for (const [wi, k, x, y] of dr.ends) { wi['x' + k] = x + dx; wi['y' + k] = y + dy; }
+      orthoMove(dr, dx, dy);
       App.netDirty = true; App.aDirty = true;
     }
   } else if (dr.type === 'wireseg') {
@@ -2596,7 +2596,7 @@ function endPointer(e, cancel) {
     if (dr.press) DEFS[dr.press.type].onRelease(dr.press);
     if (dr.moved) {
       const j = autoJoin(dr.c);
-      if (j && (j.dx || j.dy)) { dr.c.x += j.dx; dr.c.y += j.dy; for (const [wi, k] of dr.ends) { wi['x' + k] += j.dx; wi['y' + k] += j.dy; } }
+      if (j && (j.dx || j.dy)) { dr.c.x += j.dx; dr.c.y += j.dy; orthoMove(dr, (dr.dx || 0) + j.dx, (dr.dy || 0) + j.dy); }
       dropZeroWires(); changed(); joinHint(j); return;
     }
     const d = DEFS[dr.c.type];
@@ -4870,6 +4870,81 @@ function pinBridges(moving) {
     cc.wires.push(wi); out.push([wi, 2, p.x, p.y]);
   }
   return out;
+}
+/* ---------- Rechtwinklige Leitungen beim Verschieben ----------
+   Beim Start des Ziehens wird der Leitungsstand gemerkt (dr.base). Bei jeder Bewegung wird daraus neu berechnet:
+   - Leitungen mit zwei mitwandernden Enden werden verschoben, ohne mitwandernde Enden bleiben sie.
+   - Wandert nur ein Ende, bleibt die Leitung waagrecht bzw. senkrecht: Liegt das neue Ende auf einer Linie mit dem
+     festen Ende, gerade; ist das feste Ende ein einfacher Knick, wandert der Knick mit; sonst entsteht ein Z-Weg.
+   - Nur im Notfall (Knickpunkte würden fremde Anschlüsse/Leitungsenden treffen, oder die Leitung war schon schräg)
+     wird die Leitung wie früher schräg gezogen. */
+function orthoStart(dr) {
+  dr.base = circ().wires.map(w => ({ ...w }));
+  dr.mv = new Map(); for (const [wi, k] of dr.ends) { if (!dr.mv.has(wi.id)) dr.mv.set(wi.id, new Set()); dr.mv.get(wi.id).add(k); }
+  dr.ends = [];
+}
+function orthoMove(dr, dx, dy) {
+  const cc = circ(), K = (x, y) => x + ',' + y, out = [], route = [];
+  const occ = new Set();
+  for (const c of cc.comps) for (const q of pinsW(c)) occ.add(K(q.x, q.y));
+  const deg = new Map(), inc = (x, y, w) => { const k = K(x, y); if (!deg.has(k)) deg.set(k, []); deg.get(k).push(w); };
+  for (const w of dr.base) { inc(w.x1, w.y1, w); inc(w.x2, w.y2, w); }
+  for (const w of dr.base) {
+    const m = dr.mv.get(w.id);
+    if (!m || m.size === 2) { const n = { ...w }; if (m) { n.x1 += dx; n.y1 += dy; n.x2 += dx; n.y2 += dy; } else { occ.add(K(n.x1, n.y1)); occ.add(K(n.x2, n.y2)); } out.push(n); continue; }
+    route.push(w);
+  }
+  const slid = new Map();   // id der Nachbarleitung -> neue Lage
+  const cur = skip => out.map(w => slid.has(w.id) ? slid.get(w.id) : w).filter(w => w && w.id !== skip);
+  const used = new Set();
+  const free = (x, y) => !occ.has(K(x, y));
+  // liegt die Strecke a–b deckungsgleich auf einem Stück einer anderen Leitung? (sähe wie eine Verbindung aus)
+  const overlaps = (a, b, list) => {
+    if (a.x === b.x && a.y === b.y) return false;
+    for (const o of list) {
+      if (a.y === b.y && o.y1 === o.y2 && o.y1 === a.y) { const l = Math.max(Math.min(a.x, b.x), Math.min(o.x1, o.x2)), r = Math.min(Math.max(a.x, b.x), Math.max(o.x1, o.x2)); if (r > l) return true; }
+      if (a.x === b.x && o.x1 === o.x2 && o.x1 === a.x) { const l = Math.max(Math.min(a.y, b.y), Math.min(o.y1, o.y2)), r = Math.min(Math.max(a.y, b.y), Math.max(o.y1, o.y2)); if (r > l) return true; }
+    }
+    return false;
+  };
+  for (const w of route) {
+    const kM = dr.mv.get(w.id).has(1) ? 1 : 2, kF = 3 - kM;
+    const P = { x: w['x' + kM] + dx, y: w['y' + kM] + dy }, Q = { x: w['x' + kF], y: w['y' + kF] };
+    const horiz = w.y1 === w.y2 && w.x1 !== w.x2, vert = w.x1 === w.x2 && w.y1 !== w.y2, zero = w.x1 === w.x2 && w.y1 === w.y2;
+    const seg = (a, b) => { if (a.x !== b.x || a.y !== b.y) out.push({ id: uid(), x1: a.x, y1: a.y, x2: b.x, y2: b.y }); };
+    if (!horiz && !vert && !zero) { out.push({ id: w.id, x1: kM === 1 ? P.x : Q.x, y1: kM === 1 ? P.y : Q.y, x2: kM === 1 ? Q.x : P.x, y2: kM === 1 ? Q.y : P.y }); continue; }   // war schon schräg
+    if (P.x === Q.x || P.y === Q.y) { out.push({ id: w.id, x1: Q.x, y1: Q.y, x2: P.x, y2: P.y }); continue; }
+    // Knick mitziehen: Q ist ein einfacher Knick (genau eine weitere, nicht bewegte, quer verlaufende Leitung, kein Anschluss)
+    const at = deg.get(K(Q.x, Q.y)) || [];
+    const other = at.length === 2 ? at.find(o => o !== w) : null;
+    const pinAtQ = cc.comps.some(c => pinsW(c).some(q => q.x === Q.x && q.y === Q.y));
+    if (!zero && other && !pinAtQ && !dr.mv.has(other.id) && !used.has(other.id)) {
+      const oVert = other.x1 === other.x2 && other.y1 !== other.y2, oHor = other.y1 === other.y2 && other.x1 !== other.x2;
+      const Q2 = horiz && oVert ? { x: Q.x, y: P.y } : vert && oHor ? { x: P.x, y: Q.y } : null;
+      const kq = other.x1 === Q.x && other.y1 === Q.y ? 1 : 2, R = { x: other['x' + (3 - kq)], y: other['y' + (3 - kq)] };
+      if (Q2 && free(Q2.x, Q2.y) && !overlaps(R, Q2, cur(other.id)) && !overlaps(Q2, P, cur(other.id))) {
+        used.add(other.id);
+        slid.set(other.id, (R.x !== Q2.x || R.y !== Q2.y) ? { id: other.id, x1: R.x, y1: R.y, x2: Q2.x, y2: Q2.y } : null);
+        out.push({ id: w.id, x1: Q2.x, y1: Q2.y, x2: P.x, y2: P.y }); occ.add(K(Q2.x, Q2.y));
+        continue;
+      }
+    }
+    // Z-Weg: Anschlüsse waagrecht verlassen (bzw. senkrecht, wenn die Leitung senkrecht war)
+    let done = false;
+    const hFirst = !vert;
+    const mid0 = hFirst ? Math.round((Q.x + P.x) / 2) : Math.round((Q.y + P.y) / 2);
+    for (const off of [0, 1, -1, 2, -2, 3, -3]) {
+      const m = mid0 + off;
+      const A = hFirst ? { x: m, y: Q.y } : { x: Q.x, y: m }, B = hFirst ? { x: m, y: P.y } : { x: P.x, y: m };
+      const pts = [A, B].filter(t => !(t.x === Q.x && t.y === Q.y) && !(t.x === P.x && t.y === P.y));
+      if (!pts.every(t => free(t.x, t.y))) continue;
+      if ([[Q, A], [A, B], [B, P]].some(([a, b]) => overlaps(a, b, cur()))) continue;
+      seg(Q, A); seg(A, B); seg(B, P); pts.forEach(t => occ.add(K(t.x, t.y))); done = true; break;
+    }
+    if (!done) out.push({ id: w.id, x1: Q.x, y1: Q.y, x2: P.x, y2: P.y });   // Notfall: schräg
+  }
+  cc.wires = out.map(w => slid.has(w.id) ? slid.get(w.id) : w).filter(Boolean).filter(w => w.x1 !== w.x2 || w.y1 !== w.y2 || dr.mv.has(w.id));
+  dr.dx = dx; dr.dy = dy;
 }
 /* Leitungen ohne Länge (Kontakt wurde wieder genau zusammengeschoben) entfernen */
 function dropZeroWires() { const cc = circ(); cc.wires = cc.wires.filter(w => w.x1 !== w.x2 || w.y1 !== w.y2); }
